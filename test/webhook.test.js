@@ -39,8 +39,9 @@ test('signed webhook: unique private comment reply, no self reply, manual takeov
   await post({messaging:[{sender:{id:'123'},recipient:{id:'9'},message:{is_echo:true,text:'İnsan yanıtı'}}]});
   await wait(10500);
   assert.equal(sent.length,2);
-  assert.equal(sent.find(x=>x.recipient.comment_id==='42').message.text,'Merhaba 😊 Yorumunuz için teşekkürler! Hangi konuda bilgi almak istersiniz?');
-  assert.match(sent.find(x=>x.recipient.id==='8').message.text,/^Merhaba, hoş geldiniz 😊 .*soyad/);
+  assert.equal(sent.find(x=>x.recipient.comment_id==='42').message.text,'Merhaba 😊 Ben CallNova’nın yapay zekâ asistanıyım. Yorumunuz için teşekkürler! Hangi konuda bilgi almak istersiniz?');
+  assert.match(sent.find(x=>x.recipient.id==='8').message.text,/^Merhaba 😊 Ben CallNova’nın yapay zekâ asistanıyım\. .*soyad/);
+  assert.equal((await getConversation('7')).welcomed,true);
   assert.equal((await getConversation('7')).reminder,undefined);
   assert.equal((await getConversation('8')).reminder.count,0);
   await post({messaging:[{sender:{id:'123'},recipient:{id:'8'},message:{is_echo:true,text:'Ben devraldım'}}]});

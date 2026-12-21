@@ -1,14 +1,17 @@
 const mobilePattern = /(?<!\d)(?:\+?90\s?)?(?:0\s?)?5\d{2}[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)/;
 
+export const assistantIntro = 'Ben CallNova’nın yapay zekâ asistanıyım.';
+export const contactNotice = 'Ekibimizden Rüzgar Bey sizinle iletişime geçecek.';
+
 export const callnovaReplies = {
   askName: 'Adınızı ve soyadınızı öğrenebilir miyim?',
   askSector: 'İşletmeniz hangi sektörde?',
   askCity: 'Peki, işletmeniz hangi şehirde?',
   askInstagram: 'Bir de reklam vermek istediğiniz Instagram hesabını paylaşır mısınız?',
   askBudget: 'Reklama ayda yaklaşık ne kadar ayırmayı düşünüyorsunuz?',
-  askPhone: 'Son olarak, Rüzgar Bey sizi hangi telefon numarasından arayabilir?',
+  askPhone: 'Son olarak, sizinle iletişime geçebilmemiz için telefon numaranızı paylaşır mısınız?',
   askValidPhone: 'Numarayı tam okuyamadım. Cep telefonunuzu 05 ile başlayacak şekilde tekrar yazar mısınız?',
-  completed: 'Çok teşekkürler 😊 Rüzgar Bey sizi arayacak, detayları birlikte konuşabilirsiniz.'
+  completed: `Çok teşekkürler 😊 ${contactNotice}`
 };
 
 export function normalizeTurkishMobile(text) {
@@ -116,9 +119,9 @@ function intakeClarification(stage, text) {
   if (stage === 'budget' && /aylik|gunluk|butce|nasil|anlama|ne demek|neyi|ne kadar|mi\b/.test(value)) {
     return 'Reklamlar için bir ayda ne kadar ayırmayı düşünüyorsunuz? Yaklaşık bir rakam da olur.';
   }
-  if (/bot|yapay zek|robot/.test(value)) return `Ben CallNova’nın otomatik asistanıyım. ${stagePrompt(stage)}`;
+  if (/bot|yapay zek|robot/.test(value)) return `${assistantIntro} ${stagePrompt(stage)}`;
   if (/fiyat|ucret|paket/.test(value)) return `Ücreti, ihtiyacınıza göre Rüzgar Bey’le birlikte netleştirebilirsiniz. ${stagePrompt(stage)}`;
-  if (/ne zaman|kacta|ulas|donus/.test(value)) return `Şimdiden net bir saat söyleyemiyorum. Bilgilerinizi alınca Rüzgar Bey sizi arayacak. ${stagePrompt(stage)}`;
+  if (/ne zaman|kacta|ulas|donus/.test(value)) return `${contactNotice} Şimdiden net bir saat söyleyemiyorum. ${stagePrompt(stage)}`;
   if (/nasil calis|nasil hizmet|ne yapi|ne hizmet|calisma sekli/.test(value)) return `Önce işletmenizi biraz tanıyalım, sonra Rüzgar Bey’le reklamları konuşabilirsiniz. ${stagePrompt(stage)}`;
   const explanations = {
     name: 'Sizi tanımak için soruyorum 😊 Adınızı ve soyadınızı yazar mısınız?',
@@ -126,7 +129,7 @@ function intakeClarification(stage, text) {
     city: 'İşletmenizin nerede olduğunu merak ettim. Hangi şehirdesiniz?',
     instagram: 'Reklam vermek istediğiniz sayfayı kastettim. Kullanıcı adını @ ile yazar mısınız?',
     budget: 'Reklam için ayda ne kadar ayırmayı düşünüyorsunuz? Yaklaşık bir rakam yeterli.',
-    phone: 'Rüzgar Bey sizi arayabilsin diye sordum. Hangi numaradan ulaşabiliriz?'
+    phone: 'Ekibimizden Rüzgar Bey sizinle iletişime geçebilsin diye sordum. Hangi numaradan ulaşabiliriz?'
   };
   if (/nasil|neden|niye|nedir|neyi|anlamadim|anlayamadim|aciklar|anlatir|hangi|ne demek|ne icin/.test(value)) return explanations[stage];
   return `Bunu Rüzgar Bey’le görüşürken netleştirebilirsiniz. ${stagePrompt(stage)}`;
@@ -135,13 +138,13 @@ function intakeClarification(stage, text) {
 export function callnovaFollowUp(text) {
   const value = text.toLocaleLowerCase('tr-TR');
   if (/ne zaman|kaçta|kacta|ne kadar sür|bugün|bugun|yarın|yarin|ulaş|ulas|ara(?:r|yacak|ma)|dönüş|donus/.test(value)) {
-    return 'Rüzgar Bey müsait olunca sizi arayacak. Şimdiden net bir saat söyleyemiyorum.';
+    return `${contactNotice} Şimdiden net bir saat söyleyemiyorum.`;
   }
   if (/fiyat|ücret|ucret|paket|ne kadar|kaç tl|kac tl/.test(value)) {
     return 'Ücreti ve neler yapabileceğimizi Rüzgar Bey’le konuşabilirsiniz.';
   }
   if (/bot|yapay zek|robot/.test(value)) {
-    return 'Ben CallNova’nın otomatik asistanıyım 😊 Telefonda Rüzgar Bey’le görüşeceksiniz.';
+    return `${assistantIntro} 😊 ${contactNotice}`;
   }
   if (/teşekkür|tesekkur|sağ\s*ol|sag\s*ol|kolay gelsin/.test(value) && !/[?]|nasıl|nasil|neden|hangi/.test(value)) {
     return 'Rica ederim, iyi günler dilerim 😊';

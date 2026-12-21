@@ -7,8 +7,37 @@ test('bilgi talebini sıcak bir karşılama ve tek soruyla karşılar', async ()
   for (const message of ['Evet', 'Bilgi almak istiyorum', 'Reklam yönetimi']) {
     const conversation = {};
     const {reply} = await createCallnovaTurn(conversation, message);
-    assert.equal(reply, 'Seve seve 😊 Adınızı ve soyadınızı öğrenebilir miyim?');
+    assert.equal(reply, 'Merhaba 😊 Ben CallNova’nın yapay zekâ asistanıyım. Adınızı ve soyadınızı öğrenebilir miyim?');
     assert.equal(conversation.callnovaLead.stage, 'name');
+  }
+});
+
+test('yorumdan veya doğrudan DM’den sonra yapay zekâ tanıtımını tekrarlamaz', async () => {
+  const c = { welcomed: true };
+  const next = await createCallnovaTurn(c, 'Evet');
+  assert.equal(next.reply, 'Seve seve 😊 Adınızı ve soyadınızı öğrenebilir miyim?');
+  const direct = {};
+  const first = await createCallnovaTurn(direct, 'Fiyat nedir?', {interpret: async () => null});
+  assert.match(first.reply, /yapay zekâ asistanıyım/);
+  assert.doesNotMatch((await createCallnovaTurn(direct, 'Ece Kaya')).reply, /yapay zekâ/);
+  for (const question of ['Bot musun?', 'Yapay zekâ mısınız?', 'Sen kimsin?']) {
+    assert.match((await createCallnovaTurn(direct, question)).reply, /yapay zekâ asistanıyım/);
+    assert.equal(direct.callnovaLead.stage, 'sector');
+  }
+});
+
+test('telefonla arama sözü yerine ekipten Rüzgar Bey’in iletişime geçeceğini bildirir', async () => {
+  const c = {callnovaLead:{stage:'budget'}};
+  const options = {interpret:async () => null};
+  const phone = await createCallnovaTurn(c, '25000', options);
+  assert.match(phone.reply, /iletişime.*telefon/);
+  const finish = await createCallnovaTurn(c, '05321112233', options);
+  assert.equal(finish.reply, 'Çok teşekkürler 😊 Ekibimizden Rüzgar Bey sizinle iletişime geçecek.');
+  const timing = await createCallnovaTurn(c, 'Ne zaman arayacaksınız?', options);
+  assert.match(timing.reply, /Ekibimizden Rüzgar Bey sizinle iletişime geçecek/);
+  assert.doesNotMatch(timing.reply, /arayacak/);
+  for (const answer of ['Rüzgar Bey arayacak.', 'Sizi arayacağım.', 'Sizi ararız.', 'Telefonla görüşeceğiz.']) {
+    assert.equal(parseDialogue(JSON.stringify({kind:'question',answer}), 'Ne zaman?'),null);
   }
 });
 
@@ -16,9 +45,9 @@ test('standart çalışma sorusu modele gitmeden tek kısa soruyla karşılanır
   for(const text of ['Sizinle nasıl çalışabiliriz?', 'sizinle nasil calisabiliriz', 'Merhaba, sizinle nasıl çalışabiliriz?', 'Nasıl çalışabiliriz?', 'Sizle çalışmak istiyorum']) {
     const conversation = {};
     const result = await createCallnovaTurn(conversation,text,{interpret:async()=>assert.fail('Opener must not use model')});
-    assert.equal(result.reply,`Tabii, önce tanışalım 😊 ${callnovaReplies.askName}`);
+    assert.equal(result.reply,`Merhaba 😊 Ben CallNova’nın yapay zekâ asistanıyım. ${callnovaReplies.askName}`);
     assert.equal(conversation.callnovaLead.stage,'name');
-    assert.ok(result.reply.length<80);
+    assert.ok(result.reply.length<100);
   }
 });
 

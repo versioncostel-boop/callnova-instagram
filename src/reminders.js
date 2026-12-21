@@ -1,8 +1,8 @@
-import { stagePrompt } from './callnova.js';
+import { assistantIntro, stagePrompt } from './callnova.js';
 
 const hour = 3600000;
 const delays = [hour, 5 * hour, 20 * hour];
-export const commentGreeting = 'Merhaba 😊 Yorumunuz için teşekkürler! Hangi konuda bilgi almak istersiniz?';
+export const commentGreeting = `Merhaba 😊 ${assistantIntro} Yorumunuz için teşekkürler! Hangi konuda bilgi almak istersiniz?`;
 
 export function eventTime(value, now = Date.now()) {
   const n = Number(value);

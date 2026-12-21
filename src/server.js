@@ -132,6 +132,7 @@ async function handleMessage(senderId, pending) {
   await saveConversation(senderId, conversation);
   if (!reply || pending.cancelled || Date.now() >= inbound + 86400000) return;
   await sendBotMessage(senderId, reply);
+  conversation.welcomed = true;
   conversation.messages = [...conversation.messages, { role: 'assistant', text: reply, at: new Date().toISOString() }].slice(-8);
   conversation.reminder = planReminder(conversation, reply, inbound);
   await saveConversation(senderId, conversation);
@@ -240,6 +241,14 @@ async function queueCommentPrivateReply(commentId, commenterId) {
     commentReplyTimestamps.push(now);
     await sendInstagramCommentPrivateReply(commentId, commentGreeting);
     await rememberHandledCommentId(commentId);
+    if (commenterId) {
+      await forUser(commenterId, async () => {
+        const conversation = await getConversation(commenterId);
+        if (conversation.welcomed) return;
+        conversation.welcomed = true;
+        await saveConversation(commenterId, conversation);
+      });
+    }
     console.log('Yorum özel mesajı gönderildi.');
   };
   const run = () => sendWhenAllowed().catch(console.error);
