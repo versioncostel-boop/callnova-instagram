@@ -27,3 +27,10 @@ test('CallNova leadini CRM webhook sözleşmesine dönüştürür', () => {
     createdAt: '2026-10-17T00:00:00.000Z'
   });
 });
+
+test('üç bilgiyle oluşturulan talep eski CRM doğrulamasını karşılar', () => {
+  const payload = toCrmLeadPayload({instagramUserId:'7',name:'Ece',phone:'05321112233',instagramAccount:'ornek'});
+  assert.equal(payload.instagramAccount,'ornek');
+  assert.equal(payload.phone,'05321112233');
+  for (const key of ['sector','city','monthlyAdBudget']) assert.equal(payload[key], 'Belirtilmedi');
+});

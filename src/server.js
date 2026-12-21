@@ -82,6 +82,7 @@ async function checkReminders() {
         if (!due || pendingMessages.has(id)) return;
         // Claim before sending to avoid duplicate delivery on an ambiguous network error.
         c.reminder = due.next;
+        c.reminderSent = Boolean(due.text);
         await saveConversation(id, c);
         if (!due.text || pendingMessages.has(id)) return;
         try {
@@ -113,15 +114,12 @@ async function handleMessage(senderId, pending) {
       instagramUsername: profile.username || '',
       name: conversation.callnovaLead.name || '',
       phone: conversation.callnovaLead.phone,
-      sector: conversation.callnovaLead.sector,
-      city: conversation.callnovaLead.city,
       instagramAccount: conversation.callnovaLead.instagramAccount,
-      monthlyAdBudget: conversation.callnovaLead.monthlyAdBudget,
       source: 'callnova_instagram_dm',
       requested: 'advertising_consultation',
       status: 'callnova_lead_ready',
       retry: Boolean(conversation.callnovaLead.saved),
-      issue: `Sektör: ${conversation.callnovaLead.sector} | Şehir: ${conversation.callnovaLead.city} | Reklam hesabı: @${conversation.callnovaLead.instagramAccount} | Aylık reklam bütçesi: ${conversation.callnovaLead.monthlyAdBudget}`,
+      issue: `Reklam hesabı: @${conversation.callnovaLead.instagramAccount}`,
       createdAt: new Date().toISOString()
     });
     conversation.callnovaLead.saved = true;
@@ -258,7 +256,7 @@ async function queueCommentPrivateReply(commentId, commenterId) {
 export const server = createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host}`);
   if (request.method === 'GET' && url.pathname === '/privacy-policy') {
-    return sendHtml(response, 'Gizlilik Politikası', `<p>Son güncelleme: 16 Ekim 2026</p><p>CallNova, Instagram üzerinden reklam hizmeti hakkında bilgi isteyen işletmelerin talebini yönetmek için otomatik yanıt sistemi kullanır.</p><h2>İşlediğimiz bilgiler</h2><p>Instagram kullanıcı kimliği, gönderilen mesajlar, ad soyad, işletme sektörü, şehir, reklam bütçesi, reklam hesabı ve gönüllü olarak paylaşılan telefon numarası işlenebilir.</p><h2>Kullanım amacı</h2><p>Bilgiler, reklam hizmeti talebini kaydetmek ve yetkili ekibin geri dönüş sağlaması ve cevap bekleyen görüşmeleri hatırlatmak amacıyla kullanılır.</p><h2>Paylaşım ve saklama</h2><p>İletişim bilgileri, müşteri takibi amacıyla yetkili ekip ve kullanılan CRM sistemiyle paylaşılabilir.</p><h2>Haklar ve iletişim</h2><p>Bilgi talebi, düzeltme veya silme isteği için CallNova ile Instagram üzerinden iletişime geçebilirsiniz.</p><p><a href="/data-deletion">Veri silme talimatları</a> · <a href="/terms">Kullanım koşulları</a></p>`);
+    return sendHtml(response, 'Gizlilik Politikası', `<p>Son güncelleme: 21 Aralık 2026</p><p>CallNova, Instagram üzerinden reklam hizmeti hakkında bilgi isteyen işletmelerin talebini yönetmek için otomatik yanıt sistemi kullanır.</p><h2>İşlediğimiz bilgiler</h2><p>Instagram kullanıcı kimliği, gönderilen mesajlar, isim, Instagram hesabı ve gönüllü olarak paylaşılan telefon numarası işlenebilir.</p><h2>Kullanım amacı</h2><p>Bilgiler, reklam hizmeti talebini kaydetmek ve yetkili ekibin geri dönüş sağlaması ve cevap bekleyen görüşmeleri hatırlatmak amacıyla kullanılır.</p><h2>Paylaşım ve saklama</h2><p>İletişim bilgileri, müşteri takibi amacıyla yetkili ekip ve kullanılan CRM sistemiyle paylaşılabilir.</p><h2>Haklar ve iletişim</h2><p>Bilgi talebi, düzeltme veya silme isteği için CallNova ile Instagram üzerinden iletişime geçebilirsiniz.</p><p><a href="/data-deletion">Veri silme talimatları</a> · <a href="/terms">Kullanım koşulları</a></p>`);
   }
   if (request.method === 'GET' && url.pathname === '/data-deletion') {
     return sendHtml(response, 'Veri Silme Talimatları', `<p>CallNova ile paylaştığınız kişisel verilerin silinmesini istemek için Instagram üzerinden “Veri Silme Talebi” başlıklı mesaj gönderin.</p><p>Mesajda Instagram kullanıcı adınızı ve silinmesini istediğiniz iletişim bilgisini belirtin. Kimlik doğrulamasından sonra talep en geç 30 gün içinde sonuçlandırılır.</p>`);

@@ -7,10 +7,11 @@ export function toCrmLeadPayload(lead) {
     instagramUserId: lead.instagramUserId,
     instagramUsername: lead.instagramUsername || '',
     phone: lead.phone,
-    sector: lead.sector,
-    city: lead.city,
+    // The existing strict CRM webhook still requires these three non-empty strings.
+    sector: lead.sector || 'Belirtilmedi',
+    city: lead.city || 'Belirtilmedi',
     instagramAccount: lead.instagramAccount,
-    monthlyAdBudget: lead.monthlyAdBudget,
+    monthlyAdBudget: lead.monthlyAdBudget || 'Belirtilmedi',
     source: 'callnova_instagram_dm',
     createdAt: lead.createdAt
   };

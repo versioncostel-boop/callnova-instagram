@@ -15,7 +15,7 @@ async function ask(c, value, at = now) {
 test('a comment by itself never starts reminders, DM answer enables three', async () => {
   const c = {};
   assert.equal(planReminder(c, commentGreeting, now, now), null);
-  assert.match(await ask(c, 'Reklam yönetimi'), /soyad/);
+  assert.match(await ask(c, 'Reklam yönetimi'), /isminizi/);
   assert.equal(dueReminder(c, now + h - 1), null);
   for (const offset of [1,5,20]) {
     const sent = dueReminder(c, now + offset*h);
@@ -29,14 +29,15 @@ test('a comment by itself never starts reminders, DM answer enables three', asyn
 
 test('a response renews the three attempts on the new question, even after two reminders', async () => {
   const c = {};
-  await ask(c, 'Selam');
+  await ask(c, 'Reklam yönetimi');
   for (const offset of [1,5]) c.reminder = dueReminder(c, now+offset*h).next;
   assert.equal(c.reminder.count, 2);
-  assert.match(await ask(c, 'Ayşe Yıldız', now+6*h), /sektör/);
+  assert.match(await ask(c, 'Ayşe Yıldız', now+6*h), /Instagram/);
   assert.equal(c.reminder.count, 0);
   assert.equal(c.reminder.expires, now+30*h);
   assert.equal(dueReminder(c, now+6*h+1), null);
-  assert.match(await ask(c, 'Evet müsaitim', now+8*h), /sektör/);
+  c.reminderSent = true;
+  assert.match(await ask(c, 'Evet müsaitim', now+8*h), /Instagram/);
   assert.equal(c.callnovaLead.sector, undefined);
   assert.equal(c.reminder.count, 0);
 });
@@ -52,7 +53,7 @@ test('no reminders after rejection, pause, opt out, text only, deadline or compl
   await ask(c, 'Evet');
   assert.deepEqual(dueReminder(c, now+24*h), {next:null});
   assert.equal(eventTime(now/1000, now), now);
-  for (const value of ['Can Kaya','Berber','İzmir','@test','25000']) await ask(c, value);
+  for (const value of ['Can','@test']) await ask(c, value);
   assert.equal(c.reminder.stage, 'phone');
   await ask(c, 'Telefon vermek istemiyorum');
   assert.equal(c.reminder,null);

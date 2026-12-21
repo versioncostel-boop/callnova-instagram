@@ -37,11 +37,11 @@ export function leadEmailContent(lead) {
     subject: `CallNova satış bildirimi: ${statusLabels[lead.status] || 'Yeni müşteri'}`,
     text: [
       `Durum: ${statusLabels[lead.status] || lead.status || 'Yeni müşteri'}`,
-      `Ad soyad: ${lead.name || 'Belirtilmedi'}`,
+      `İsim: ${lead.name || 'Belirtilmedi'}`,
       `Telefon: ${lead.phone || 'Belirtilmedi'}`,
       `Instagram kullanıcı adı: ${lead.instagramUsername ? `@${lead.instagramUsername}` : 'Alınamadı'}`,
       `Instagram kullanıcı kimliği: ${lead.instagramUserId || 'Alınamadı'}`,
-      lead.issue ? `Teyit gereken konu: ${lead.issue}` : '',
+      lead.issue || '',
       `Kaynak: ${lead.source || 'instagram_dm'}`,
       `Kayıt zamanı: ${lead.createdAt || new Date().toISOString()}`
     ].join('\n')

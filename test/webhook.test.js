@@ -13,9 +13,13 @@ test('signed webhook: unique private comment reply, no self reply, manual takeov
   t.after(() => process.chdir(cwd));
   Object.assign(process.env, { META_APP_SECRET:'demo', META_VERIFY_TOKEN:'demo', PORT:'0',
     INSTAGRAM_PAGE_ACCESS_TOKEN:'demo', INSTAGRAM_ACCOUNT_ID:'123',
-    GEMINI_API_KEY:'', COMMENT_AUTOMATION_ENABLED:'true', BOT_ENABLED:'true' });
-  const sent = [], request = global.fetch;
+    GEMINI_API_KEY:'', EMAIL_NOTIFICATION_TO:'', CRM_LEAD_WEBHOOK_URL:'https://crm.invalid/lead', COMMENT_AUTOMATION_ENABLED:'true', BOT_ENABLED:'true' });
+  const sent = [], leads = [], request = global.fetch;
   global.fetch = async (url, options) => {
+    if (url === 'https://crm.invalid/lead') {
+      leads.push(JSON.parse(options.body));
+      return {ok:true,json:async()=>({ok:true,leadId:'mock'})};
+    }
     if (url.endsWith('/messages')) sent.push(JSON.parse(options.body));
     return {ok:true,json:async()=>({id:'123',username:'test',data:[{subscribed_fields:['messages','comments']}]})};
   };
@@ -35,15 +39,24 @@ test('signed webhook: unique private comment reply, no self reply, manual takeov
   const comment = (id,from) => ({field:'comments',value:{id,from:{id:from},text:'🔥'}});
   const dm = id => ({sender:{id},recipient:{id:'123'},message:{mid:id,text:'Selam'}});
   await post({messaging:[dm('88')]},true);
-  await post({changes:[comment('42','7'),comment('42','7'),comment('43','123')],messaging:[dm('8'),dm('8'),dm('9')]});
+  await post({changes:[comment('42','7'),comment('42','7'),comment('43','123')],messaging:[dm('8'),dm('8'),dm('9'),{sender:{id:'12'},message:{mid:'12',text:'Ece @magaza 05321112233'}}]});
   await post({messaging:[{sender:{id:'123'},recipient:{id:'9'},message:{is_echo:true,text:'İnsan yanıtı'}}]});
   await wait(10500);
-  assert.equal(sent.length,2);
+  assert.equal(sent.length,3);
+  assert.equal(leads.length,1);
+  assert.equal(leads[0].instagramAccount,'magaza');
+  assert.equal(leads[0].phone,'05321112233');
+  assert.equal(leads[0].city,'Belirtilmedi');
+  const done = await getConversation('12');
+  assert.equal(done.callnovaLead.name,'Ece');
+  assert.equal(done.callnovaLead.crmDelivered,true);
+  assert.equal(done.reminder,null);
+  assert.match(sent.find(x=>x.recipient.id==='12').message.text,/Ekibimizden Rüzgar Bey sizinle iletişime geçecek/);
   assert.equal(sent.find(x=>x.recipient.comment_id==='42').message.text,'Merhaba 😊 Ben CallNova’nın yapay zekâ asistanıyım. Yorumunuz için teşekkürler! Hangi konuda bilgi almak istersiniz?');
-  assert.match(sent.find(x=>x.recipient.id==='8').message.text,/^Merhaba 😊 Ben CallNova’nın yapay zekâ asistanıyım\. .*soyad/);
+  assert.match(sent.find(x=>x.recipient.id==='8').message.text,/^Merhaba 😊 Ben CallNova’nın yapay zekâ asistanıyım\. Size nasıl yardımcı olabilirim/);
   assert.equal((await getConversation('7')).welcomed,true);
   assert.equal((await getConversation('7')).reminder,undefined);
-  assert.equal((await getConversation('8')).reminder.count,0);
+  assert.equal((await getConversation('8')).reminder,null);
   await post({messaging:[{sender:{id:'123'},recipient:{id:'8'},message:{is_echo:true,text:'Ben devraldım'}}]});
   await wait(150);
   assert.equal((await getConversation('8')).reminder,null);
