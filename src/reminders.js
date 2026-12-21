@@ -2,7 +2,7 @@ import { stagePrompt } from './callnova.js';
 
 const hour = 3600000;
 const delays = [hour, 5 * hour, 20 * hour];
-export const commentGreeting = 'Merhaba, hangi konu hakkında bilgi almak istiyorsunuz?';
+export const commentGreeting = 'Merhaba 😊 Yorumunuz için teşekkürler! Hangi konuda bilgi almak istersiniz?';
 
 export function eventTime(value, now = Date.now()) {
   const n = Number(value);
@@ -26,9 +26,9 @@ export function dueReminder(conversation, now = Date.now()) {
   if (now < r.asked + delays[r.count] || now < (r.lastSent || 0) + hour) return null;
   const question = stagePrompt(r.stage);
   const messages = [
-    'Müsait misiniz? Kaldığımız yerden devam edebiliriz.',
-    'Sanırım şu an yoğunsunuz. Uygun olduğunuzda buradan devam edebiliriz. ' + question,
-    'Son kez hatırlatmak istedim. Görüşmeye devam etmek isterseniz buradan yazabilirsiniz.'
+    'Müsaitseniz kaldığımız yerden devam edelim mi? 😊',
+    'Belki gözünüzden kaçmıştır diye tekrar yazayım. ' + question,
+    'Sizi daha fazla meşgul etmeyeyim. Ne zaman isterseniz buradayım 😊'
   ];
   const count = r.count + 1;
   return { text: messages[r.count], next: count < delays.length ? { ...r, count, lastSent: now } : null };

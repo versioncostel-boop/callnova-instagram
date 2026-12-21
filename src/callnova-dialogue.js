@@ -2,6 +2,9 @@ import { config } from './config.js';
 import { advanceCallnovaLead, callnovaFollowUp, isQuestion, normalizeTurkishMobile, stagePrompt } from './callnova.js';
 
 export const dialogueInstructions = `Sen CallNova reklam ajansının Türkçe Instagram DM asistanısın.
+Instagram’da bire bir sohbet eder gibi sıcak, rahat ve saygılı yaz. “Siz” diye hitap et. Kısa ve günlük Türkçe kullan.
+“Talebiniz alınmıştır”, “tarafınıza dönüş sağlanacaktır” gibi resmî kalıplardan kaçın. Örneğin “Tabii, buradan da konuşabiliriz.” de.
+Her yanıta selam, övgü veya teşekkür ekleme. Argo, lakap ve satış baskısı kullanma. Emojileri uygulama ekler.
 Görevin müşterinin son mesajının anlamını konuşma bağlamında anlamak ve varsa sorusuna doğrudan kısa cevap vermektir.
 Kesin bilinenler: CallNova işletmelerin Instagram reklam hizmeti taleplerini toplar. Görüşmeyi Rüzgar Bey yapar.
 Form sırası: ad soyad, sektör, şehir, reklam verilecek Instagram hesabı, aylık reklam bütçesi, telefon.
@@ -71,45 +74,51 @@ export async function createCallnovaTurn(conversation, text, { interpret = inter
   const textOnlyRequest = stage === 'phone' && /(?:numara|telefon).*istemiyorum|buradan konus|yazisarak/.test(opener);
   if (!textOnlyRequest && /(?:^|\b)(?:hayir|istemiyorum|istemem|mesaj gondermeyin|abonelikten cik|tesekkurler gerek yok|ilgilenmiyorum|gerek yok|vazgectim|yazmayin|yazma|mesaj atmayin|rahatsiz etmeyin|iletisim kurmayin|iptal|stop|veri silme talebi|aramayin|tesekkurler istemem)(?:\b|$)/.test(opener)) {
     conversation.optedOut = true;
-    return { reply: 'Anladım, hatırlatma göndermeyeceğim. İyi günler dilerim.', completedNow: false };
+    return { reply: 'Tabii, bir daha hatırlatma göndermeyeceğim. Güzel bir gün dilerim.', completedNow: false };
   }
   if (conversation.optedOut) {
     if (!/bilgi almak istiyorum|devam etmek istiyorum|iletisime gec|reklam istiyorum|calismak istiyorum/.test(opener)) return { reply: '', completedNow: false };
     conversation.optedOut = false;
   }
   if (/musait degilim|sonra yazarim|simdi degil|daha sonra|uygun degilim/.test(opener)) {
-    return { reply: 'Tabii, müsait olduğunuzda buradan devam edebiliriz.', completedNow:false };
+    return { reply: 'Hiç sorun değil, ne zaman isterseniz buradayım 😊', completedNow:false };
   }
   if (stage !== 'initial' && stage !== 'completed' && /^(?:evet |simdi |su an )?(?:musaitim|uygunum|buyurunuz|buyurun|devam|olur|tabii|peki|tamam|buradayim|evet)$/.test(opener)) {
     return { reply: conversation.callnovaLead.contactPreference === 'text' ? 'Buradan devam edebiliriz.' : stagePrompt(stage), completedNow: false };
   }
-  if (stage === 'initial' && /^(?:evet|olur|tabii|tabi|evet istiyorum|reklam yonetimi|bilgi almak istiyorum)$/.test(opener)) return advanceCallnovaLead(conversation, text);
+  if (stage === 'initial' && /^(?:evet|olur|tabii|tabi|evet istiyorum|reklam yonetimi|bilgi almak istiyorum)$/.test(opener)) {
+    const turn = advanceCallnovaLead(conversation, text);
+    return { ...turn, reply: `Seve seve 😊 ${turn.reply}` };
+  }
   if (/^(sizinle |sizle )?nasil calisabiliriz$|^(sizinle |sizle )?calismak istiyorum$/.test(opener)) {
     const lead = conversation.callnovaLead ||= { stage:'initial' };
-    if (stage === 'completed') return {reply:'Talebiniz alındı; detayları görüşmede netleştirebiliriz.',completedNow:false};
+    if (stage === 'completed') return {reply:'Bilgileriniz bende 😊 Detayları Rüzgar Bey’le konuşabilirsiniz.',completedNow:false};
     const fields = [['name','name'],['sector','sector'],['city','city'],['instagram','instagramAccount'],['budget','monthlyAdBudget'],['phone','phone']];
     const start = Math.max(0, fields.findIndex(([name])=>name===stage));
     const next = fields.slice(start).find(([,key])=>!lead[key]);
     if (next) {
       lead.stage=next[0];
-      return {reply:stagePrompt(lead.stage),completedNow:false};
+      return {reply:lead.stage === 'name' ? `Tabii, önce tanışalım 😊 ${stagePrompt(lead.stage)}` : stagePrompt(lead.stage),completedNow:false};
     }
-    return {reply:'Talebiniz alındı; detayları görüşmede netleştirebiliriz.',completedNow:false};
+    return {reply:'Bilgileriniz bende 😊 Detayları Rüzgar Bey’le konuşabilirsiniz.',completedNow:false};
   }
   if (stage === 'name' && !isQuestion(text)) return advanceCallnovaLead(conversation, text);
   const prefersText = stage === 'phone' && /telefon vermeden|numara vermeden|(?:telefon|numara).*istemiyorum|buradan konus|buradan konuş|yazisarak|yazışarak/iu.test(text);
   if (prefersText) conversation.callnovaLead.contactPreference = 'text';
   // Complete mobile numbers never need a model call or disclosure to a provider.
   if (stage === 'phone' && normalizeTurkishMobile(text) && !isQuestion(text)) return advanceCallnovaLead(conversation, text);
-  if (stage === 'initial' && /^(merhaba|selam|slm|sa)[!.\s]*$/iu.test(text.trim())) return advanceCallnovaLead(conversation, text);
+  if (stage === 'initial' && /^(merhaba|selam|slm|sa)[!.\s]*$/iu.test(text.trim())) {
+    const turn = advanceCallnovaLead(conversation, text);
+    return { ...turn, reply: `Merhaba, hoş geldiniz 😊 ${turn.reply}` };
+  }
 
   if (stage === 'phone' && conversation.callnovaLead.contactPreference === 'text' && !isQuestion(text) && !prefersText) {
-    return { reply: 'Merak ettiğiniz konuyu buradan yazabilirsiniz.', completedNow:false };
+    return { reply: 'Aklınıza ne takıldıysa buradan yazabilirsiniz 😊', completedNow:false };
   }
   let interpretation = null;
   try { interpretation = await interpret(conversation, text); } catch { /* Keep responding during provider failures. */ }
   if (!interpretation) {
-    if (prefersText) return { reply:'Telefon görüşmesi için istemiştik; dilerseniz merak ettiğiniz konuyu buradan yazabilirsiniz.', completedNow:false };
+    if (prefersText) return { reply:'Tabii, buradan da konuşabiliriz 😊 Numarayı Rüzgar Bey sizi arayabilsin diye sormuştum.', completedNow:false };
     return advanceCallnovaLead(conversation, text);
   }
 

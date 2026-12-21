@@ -3,11 +3,20 @@ import assert from 'node:assert/strict';
 import { createCallnovaTurn, interpretCallnovaMessage, parseDialogue } from '../src/callnova-dialogue.js';
 import { callnovaReplies } from '../src/callnova.js';
 
+test('bilgi talebini sıcak bir karşılama ve tek soruyla karşılar', async () => {
+  for (const message of ['Evet', 'Bilgi almak istiyorum', 'Reklam yönetimi']) {
+    const conversation = {};
+    const {reply} = await createCallnovaTurn(conversation, message);
+    assert.equal(reply, 'Seve seve 😊 Adınızı ve soyadınızı öğrenebilir miyim?');
+    assert.equal(conversation.callnovaLead.stage, 'name');
+  }
+});
+
 test('standart çalışma sorusu modele gitmeden tek kısa soruyla karşılanır', async () => {
   for(const text of ['Sizinle nasıl çalışabiliriz?', 'sizinle nasil calisabiliriz', 'Merhaba, sizinle nasıl çalışabiliriz?', 'Nasıl çalışabiliriz?', 'Sizle çalışmak istiyorum']) {
     const conversation = {};
     const result = await createCallnovaTurn(conversation,text,{interpret:async()=>assert.fail('Opener must not use model')});
-    assert.equal(result.reply,callnovaReplies.askName);
+    assert.equal(result.reply,`Tabii, önce tanışalım 😊 ${callnovaReplies.askName}`);
     assert.equal(conversation.callnovaLead.stage,'name');
     assert.ok(result.reply.length<80);
   }
@@ -43,7 +52,7 @@ test('her aşamada gerçek soruyu cevaplayıp aynı eksik bilgiye döner', async
     assert.match(result.reply, /^İçerik hazırlama/);
     assert.deepEqual(conversation.callnovaLead, { stage });
     assert.equal(result.completedNow, false);
-    if (stage === 'budget') assert.match(result.reply, /Aylık reklam bütçeniz nedir/);
+    if (stage === 'budget') assert.match(result.reply, /Reklama ayda yaklaşık ne kadar/);
   }
 });
 
@@ -63,7 +72,7 @@ test('model bütçe önerisi sorusundan tutar çıkarsa bile form ilerlemez', as
   });
   assert.equal(conversation.callnovaLead.stage, 'budget');
   assert.equal(conversation.callnovaLead.monthlyAdBudget, undefined);
-  assert.match(result.reply, /Uygun bütçe.*Aylık/s);
+  assert.match(result.reply, /Uygun bütçe.*Reklama ayda/s);
 });
 
 test('model hatasında müşteriye yanıt verir ve açıklamayı veri kaydetmez', async () => {

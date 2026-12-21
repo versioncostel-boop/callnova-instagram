@@ -5,7 +5,7 @@ import { advanceCallnovaLead, callnovaReplies, normalizeTurkishMobile, isBudgetA
 test('CallNova lead akışı ad soyad, sektör, şehir, hesap, bütçe ve telefon sırasını izler', () => {
   const conversation = {};
   assert.equal(advanceCallnovaLead(conversation, 'Bilgi almak istiyorum').reply, callnovaReplies.askName);
-  assert.equal(advanceCallnovaLead(conversation, 'Ece Kaya').reply, callnovaReplies.askSector);
+  assert.equal(advanceCallnovaLead(conversation, 'Ece Kaya').reply, `Memnun oldum! ${callnovaReplies.askSector}`);
   assert.equal(conversation.callnovaLead.name, 'Ece Kaya');
   assert.equal(advanceCallnovaLead(conversation, 'Ayakkabı').reply, callnovaReplies.askCity);
   assert.equal(advanceCallnovaLead(conversation, 'İstanbul').reply, callnovaReplies.askInstagram);
@@ -62,7 +62,7 @@ test('tamamlanan lead yeni kayıt açmadan kısa yanıt verir', () => {
   const conversation = { callnovaLead: { stage: 'completed' } };
   assert.match(advanceCallnovaLead(conversation, 'Teşekkürler').reply, /Rica ederim/);
   const followUp = advanceCallnovaLead(conversation, 'Sağolun ne zaman ulaşır?');
-  assert.match(followUp.reply, /kesin bir saat paylaşamıyorum/);
+  assert.match(followUp.reply, /net bir saat söyleyemiyorum/);
   assert.equal(followUp.completedNow, false);
   assert.match(advanceCallnovaLead(conversation, 'Paket fiyatı nedir?').reply, /Ücret/);
   assert.ok(advanceCallnovaLead(conversation, 'Başka bir sorum var').reply.length > 0);
