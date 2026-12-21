@@ -7,20 +7,33 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 
-test('signed webhook: unique private comment reply, no self reply, manual takeover and DM', async t => {
+test('signed webhook: post one public reply only after a successful private reply, handle takeover and DM', async t => {
   const cwd = process.cwd();
   process.chdir(await mkdtemp(join(tmpdir(),'callnova-test-')));
   t.after(() => process.chdir(cwd));
   Object.assign(process.env, { META_APP_SECRET:'demo', META_VERIFY_TOKEN:'demo', PORT:'0',
     INSTAGRAM_PAGE_ACCESS_TOKEN:'demo', INSTAGRAM_ACCOUNT_ID:'123',
     GEMINI_API_KEY:'', EMAIL_NOTIFICATION_TO:'', CRM_LEAD_WEBHOOK_URL:'https://crm.invalid/lead', COMMENT_AUTOMATION_ENABLED:'true', BOT_ENABLED:'true' });
-  const sent = [], leads = [], request = global.fetch;
+  const sent = [], leads = [], replies = [], privateAttempts = [], request = global.fetch;
   global.fetch = async (url, options) => {
     if (url === 'https://crm.invalid/lead') {
       leads.push(JSON.parse(options.body));
       return {ok:true,json:async()=>({ok:true,leadId:'mock'})};
     }
-    if (url.endsWith('/messages')) sent.push(JSON.parse(options.body));
+    if (url.endsWith('/messages')) {
+      const body = JSON.parse(options.body);
+      if (body.recipient.comment_id) {
+        privateAttempts.push(body.recipient.comment_id);
+        await wait(40);
+        if (body.recipient.comment_id === '44') return {ok:false,status:403};
+      }
+      sent.push(body);
+    }
+    if (url.endsWith('/replies')) {
+      const id = new URL(url).pathname.split('/').at(-2);
+      replies.push({id, method:options.method, body:JSON.parse(options.body),
+        dmSent:sent.some(x=>x.recipient.comment_id === id)});
+    }
     return {ok:true,json:async()=>({id:'123',username:'test',data:[{subscribed_fields:['messages','comments']}]})};
   };
   t.after(() => { global.fetch = request; });
@@ -39,9 +52,12 @@ test('signed webhook: unique private comment reply, no self reply, manual takeov
   const comment = (id,from) => ({field:'comments',value:{id,from:{id:from},text:'🔥'}});
   const dm = id => ({sender:{id},recipient:{id:'123'},message:{mid:id,text:'Selam'}});
   await post({messaging:[dm('88')]},true);
+  await post({changes:[comment('44','10'),{field:'comments',value:{id:'45',text:"DM'den dönüş yapılmıştır."}}]});
   await post({changes:[comment('42','7'),comment('42','7'),comment('43','123')],messaging:[dm('8'),dm('8'),dm('9'),{sender:{id:'12'},message:{mid:'12',text:'Ece @magaza 05321112233'}}]});
   await post({messaging:[{sender:{id:'123'},recipient:{id:'9'},message:{is_echo:true,text:'İnsan yanıtı'}}]});
   await wait(10500);
+  assert.deepEqual(privateAttempts.sort(),['42','44']);
+  assert.deepEqual(replies,[{id:'42',method:'POST',body:{message:"DM'den dönüş yapılmıştır."},dmSent:true}]);
   assert.equal(sent.length,3);
   assert.equal(leads.length,1);
   assert.equal(leads[0].instagramAccount,'magaza');

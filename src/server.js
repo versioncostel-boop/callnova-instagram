@@ -6,7 +6,7 @@ import { normalizeInstagramEvent } from './instagram-event.js';
 import { createCallnovaTurn } from './callnova-dialogue.js';
 import { saveLead } from './crm.js';
 import { sendDailyReport } from './email.js';
-import { getInstagramProfile, sendInstagramCommentPrivateReply, sendInstagramMessage } from './instagram.js';
+import { getInstagramProfile, sendInstagramCommentPrivateReply, sendInstagramCommentReply, sendInstagramMessage } from './instagram.js';
 import { waitingUsers, getConversation, getDailyReportData, getHandledCommentIds, rememberHandledCommentId, saveConversation } from './store.js';
 
 import { commentGreeting, eventTime, dueReminder, planReminder } from './reminders.js';
@@ -19,6 +19,7 @@ const recentInboundFingerprints = new Map();
 const handledCommentIds = new Set();
 const commentReplyTimestamps = [];
 const batchDelayMs = 10_000;
+const publicCommentReply = "DM'den dönüş yapılmıştır.";
 const commentReplyDelayMs = 10_000;
 const maxCommentRepliesPerHour = 30;
 const commentReplyWindowMs = 60 * 60 * 1000;
@@ -221,7 +222,10 @@ function acceptIncomingMessage(event) {
   queueIncomingMessage(senderId, text, inbound).catch(console.error);
 }
 
-async function queueCommentPrivateReply(commentId, commenterId) {
+async function queueCommentReplies({id: commentId, from, text}) {
+  const commenterId = from?.id;
+  // A reply webhook can omit the sender. Never respond to our own acknowledgment.
+  if (text?.trim() === publicCommentReply) return;
   if (!config.commentAutomationEnabled || !config.botEnabled || !commentId ||
       commenterId === config.instagramAccountId || handledCommentIds.has(commentId)) return;
   handledCommentIds.add(commentId);
@@ -248,6 +252,9 @@ async function queueCommentPrivateReply(commentId, commenterId) {
       });
     }
     console.log('Yorum özel mesajı gönderildi.');
+    // Keep the DM marked as handled even if Instagram rejects the public reply.
+    await sendInstagramCommentReply(commentId, publicCommentReply);
+    console.log('DM bildirimi ilgili yoruma yanıt olarak gönderildi.');
   };
   const run = () => sendWhenAllowed().catch(console.error);
   setTimeout(run, commentReplyDelayMs);
@@ -294,7 +301,7 @@ export const server = createServer(async (request, response) => {
       }
       for (const change of entry.changes || []) {
         if (change.field === 'comments' && change.value?.id) {
-          queueCommentPrivateReply(change.value.id, change.value.from?.id).catch(console.error);
+          queueCommentReplies(change.value).catch(console.error);
         }
         if (['messages', 'messaging_postbacks'].includes(change.field)) acceptIncomingMessage(change);
       }
