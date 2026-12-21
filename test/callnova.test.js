@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advanceCallnovaLead, callnovaReplies, normalizeTurkishMobile, isBudgetAnswer } from '../src/callnova.js';
 
-test('CallNova lead akışı sektör, şehir, hesap ve telefon sırasını izler', () => {
+test('CallNova lead akışı ad soyad, sektör, şehir, hesap, bütçe ve telefon sırasını izler', () => {
   const conversation = {};
-  assert.equal(advanceCallnovaLead(conversation, 'Bilgi almak istiyorum').reply, callnovaReplies.askSector);
+  assert.equal(advanceCallnovaLead(conversation, 'Bilgi almak istiyorum').reply, callnovaReplies.askName);
+  assert.equal(advanceCallnovaLead(conversation, 'Ece Kaya').reply, callnovaReplies.askSector);
+  assert.equal(conversation.callnovaLead.name, 'Ece Kaya');
   assert.equal(advanceCallnovaLead(conversation, 'Ayakkabı').reply, callnovaReplies.askCity);
   assert.equal(advanceCallnovaLead(conversation, 'İstanbul').reply, callnovaReplies.askInstagram);
   assert.equal(advanceCallnovaLead(conversation, '@ornekhesap').reply, callnovaReplies.askBudget);
@@ -31,7 +33,7 @@ test('bütçe açıklama sorusu telefon adımına geçmez ve yanlış veri sakla
 });
 
 test('her form adımı araya giren soru ve onaydan sonra aynı bilgiyi bekler', () => {
-  for (const stage of ['sector', 'city', 'instagram', 'budget', 'phone']) {
+  for (const stage of ['name', 'sector', 'city', 'instagram', 'budget', 'phone']) {
     const conversation = { callnovaLead: { stage } };
     for (const text of ['Neden soruyorsunuz?', 'Nasıl çalışıyorsunuz?', 'Fiyatınız ne kadar?', 'tamam']) {
       assert.ok(advanceCallnovaLead(conversation, text).reply.length > 0);

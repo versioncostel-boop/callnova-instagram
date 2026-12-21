@@ -40,7 +40,7 @@ export async function saveLead(lead) {
       console.error('CRM anlık aktarımı başarısız; lead yerel kuyrukta saklandı:', error.message);
     }
   }
-  if (lead.status && lead.status !== 'lead_open') {
+  if (!lead.retry && lead.status && lead.status !== 'lead_open') {
     try { await sendLeadNotification(lead); } catch (error) { console.error('E-posta bildirimi gönderilemedi:', error); }
   }
   return destination;

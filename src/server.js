@@ -6,8 +6,10 @@ import { normalizeInstagramEvent } from './instagram-event.js';
 import { createCallnovaTurn } from './callnova-dialogue.js';
 import { saveLead } from './crm.js';
 import { sendDailyReport } from './email.js';
-import { getInstagramProfile, sendInstagramCommentPrivateReply, sendInstagramCommentReply, sendInstagramMessage } from './instagram.js';
-import { getConversation, getDailyReportData, getHandledCommentIds, rememberHandledCommentId, saveConversation } from './store.js';
+import { getInstagramProfile, sendInstagramCommentPrivateReply, sendInstagramMessage } from './instagram.js';
+import { waitingUsers, getConversation, getDailyReportData, getHandledCommentIds, rememberHandledCommentId, saveConversation } from './store.js';
+
+import { commentGreeting, eventTime, dueReminder, planReminder } from './reminders.js';
 
 const pendingMessages = new Map();
 const messageHandlers = new Map();
@@ -16,7 +18,7 @@ const handledMessageIds = new Set();
 const recentInboundFingerprints = new Map();
 const handledCommentIds = new Set();
 const commentReplyTimestamps = [];
-const followUpDelayMs = 10_000;
+const batchDelayMs = 10_000;
 const commentReplyDelayMs = 10_000;
 const maxCommentRepliesPerHour = 30;
 const commentReplyWindowMs = 60 * 60 * 1000;
@@ -25,7 +27,7 @@ const botEchoWindowMs = 2 * 60 * 1000;
 
 function sendHtml(response, title, content) {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-  response.end(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Zarafet Takii</title><style>body{font-family:Arial,sans-serif;line-height:1.6;max-width:760px;margin:48px auto;padding:0 20px;color:#17202a}h1{font-size:28px}h2{margin-top:28px;font-size:20px}a{color:#7a5a27}</style></head><body><h1>${title}</h1>${content}</body></html>`);
+  response.end(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | CallNova</title><style>body{font-family:Arial,sans-serif;line-height:1.6;max-width:760px;margin:48px auto;padding:0 20px;color:#17202a}h1{font-size:28px}h2{margin-top:28px;font-size:20px}a{color:#7a5a27}</style></head><body><h1>${title}</h1>${content}</body></html>`);
 }
 
 function verifySignature(rawBody, signature) {
@@ -48,17 +50,68 @@ async function sendBotMessage(recipientId, text) {
   await sendInstagramMessage(recipientId, text);
 }
 
-async function handleMessage(senderId, text) {
+function forUser(id, task) {
+  const previous = messageHandlers.get(id) || Promise.resolve();
+  const current = previous.catch(() => {}).then(task);
+  messageHandlers.set(id, current);
+  return current.finally(() => {
+    if (messageHandlers.get(id) === current) messageHandlers.delete(id);
+  });
+}
+
+function cancelReminder(id) {
+  return forUser(id, async () => {
+    const c = await getConversation(id);
+    if (c.reminder) {
+      c.reminder = null;
+      await saveConversation(id, c);
+    }
+  }).catch(console.error);
+}
+
+let checking = false;
+async function checkReminders() {
+  if (checking || !config.botEnabled) return;
+  checking = true;
+  try {
+    for (const id of await waitingUsers()) {
+      if (pendingMessages.has(id) || messageHandlers.has(id)) continue;
+      await forUser(id, async () => {
+        const c = await getConversation(id);
+        const due = dueReminder(c);
+        if (!due || pendingMessages.has(id)) return;
+        // Claim before sending to avoid duplicate delivery on an ambiguous network error.
+        c.reminder = due.next;
+        await saveConversation(id, c);
+        if (!due.text || pendingMessages.has(id)) return;
+        try {
+          await sendBotMessage(id, due.text);
+          console.log('DM hatırlatması gönderildi.');
+        } catch (error) {
+          c.reminder = null;
+          await saveConversation(id, c);
+          throw error;
+        }
+      }).catch(console.error);
+    }
+  } finally { checking = false; }
+}
+
+async function handleMessage(senderId, pending) {
+  const text = pending.texts.join('\n');
+  const inbound = pending.inbound;
+  if (pending.cancelled || Date.now() >= inbound + 86400000) return;
   const conversation = await getConversation(senderId);
   conversation.messages = [...conversation.messages, { role: 'user', text, at: new Date().toISOString() }].slice(-8);
   const { reply } = await createCallnovaTurn(conversation, text);
 
-  if (conversation.callnovaLead.stage === 'completed' && !conversation.callnovaLead.crmDelivered) {
+  if (pending.cancelled) return;
+  if (conversation.callnovaLead?.stage === 'completed' && !conversation.callnovaLead.crmDelivered && !conversation.optedOut) {
     const profile = await getInstagramProfile(senderId).catch(() => ({}));
     const destination = await saveLead({
       instagramUserId: senderId,
       instagramUsername: profile.username || '',
-      name: '',
+      name: conversation.callnovaLead.name || '',
       phone: conversation.callnovaLead.phone,
       sector: conversation.callnovaLead.sector,
       city: conversation.callnovaLead.city,
@@ -67,6 +120,7 @@ async function handleMessage(senderId, text) {
       source: 'callnova_instagram_dm',
       requested: 'advertising_consultation',
       status: 'callnova_lead_ready',
+      retry: Boolean(conversation.callnovaLead.saved),
       issue: `Sektör: ${conversation.callnovaLead.sector} | Şehir: ${conversation.callnovaLead.city} | Reklam hesabı: @${conversation.callnovaLead.instagramAccount} | Aylık reklam bütçesi: ${conversation.callnovaLead.monthlyAdBudget}`,
       createdAt: new Date().toISOString()
     });
@@ -74,32 +128,33 @@ async function handleMessage(senderId, text) {
     conversation.callnovaLead.crmDelivered = destination === 'crm';
   }
 
-  if (reply) conversation.messages = [...conversation.messages, { role: 'assistant', text: reply, at: new Date().toISOString() }].slice(-8);
+  conversation.reminder = null;
   await saveConversation(senderId, conversation);
-  if (!reply) {
-    console.log(`Lead tamamlandı, ek yanıt gönderilmedi: ${senderId}`);
-    return;
-  }
+  if (!reply || pending.cancelled || Date.now() >= inbound + 86400000) return;
   await sendBotMessage(senderId, reply);
+  conversation.messages = [...conversation.messages, { role: 'assistant', text: reply, at: new Date().toISOString() }].slice(-8);
+  conversation.reminder = planReminder(conversation, reply, inbound);
+  await saveConversation(senderId, conversation);
   console.log(`DM yanıtlandı: ${senderId}`);
 }
 
-async function queueIncomingMessage(senderId, text) {
+const inFlight = new Map();
+async function queueIncomingMessage(senderId, text, inbound) {
   if (!senderId || !text?.trim()) return;
   console.log(`DM alındı: ${senderId}`);
 
   const pending = pendingMessages.get(senderId) || { texts: [], timer: null };
+  pending.inbound = inbound;
   pending.texts.push(text);
   clearTimeout(pending.timer);
   pending.timer = setTimeout(() => {
     pendingMessages.delete(senderId);
-    const previous = messageHandlers.get(senderId) || Promise.resolve();
-    const current = previous.catch(() => {}).then(() => handleMessage(senderId, pending.texts.join('\n')));
-    messageHandlers.set(senderId, current);
-    current.catch(console.error).finally(() => {
-      if (messageHandlers.get(senderId) === current) messageHandlers.delete(senderId);
-    });
-  }, followUpDelayMs);
+    forUser(senderId, async () => {
+      inFlight.set(senderId, pending);
+      try { await handleMessage(senderId, pending); }
+      finally { inFlight.delete(senderId); }
+    }).catch(console.error);
+  }, batchDelayMs);
   pendingMessages.set(senderId, pending);
 }
 
@@ -119,6 +174,8 @@ function handleOutgoingEcho(event, messageText) {
     return;
   }
 
+  if (inFlight.has(customerId)) inFlight.get(customerId).cancelled = true;
+  cancelReminder(customerId);
   const pending = pendingMessages.get(customerId);
   if (pending) {
     clearTimeout(pending.timer);
@@ -132,13 +189,15 @@ function acceptIncomingMessage(event) {
     console.log('Bot pasif: gelen DM yanıtlanmadı.');
     return;
   }
-  const { senderId, messageId, isEcho, text, kind } = normalizeInstagramEvent(event);
-  if (!text || !senderId) {
-    console.log(`DM olayı atlandı: ${!senderId ? 'gönderen eksik' : kind}`);
+  const { senderId, messageId, isEcho, text } = normalizeInstagramEvent(event);
+  if (!senderId) return;
+  if (isEcho || senderId === config.instagramAccountId) {
+    if (text === commentGreeting) return;
+    handleOutgoingEcho(event, text);
     return;
   }
-  if (isEcho || senderId === config.instagramAccountId) {
-    handleOutgoingEcho(event, text);
+  if (!text) {
+    if (event.message?.attachments || event.value?.message?.attachments) cancelReminder(senderId);
     return;
   }
   if (messageId && handledMessageIds.has(messageId)) return;
@@ -157,50 +216,40 @@ function acceptIncomingMessage(event) {
   for (const [key, timestamp] of recentInboundFingerprints) {
     if (now - timestamp > duplicateMessageWindowMs) recentInboundFingerprints.delete(key);
   }
-  queueIncomingMessage(senderId, text).catch(console.error);
+  const inbound = eventTime(event.timestamp ?? event.value?.timestamp);
+  if (now >= inbound + 86400000) return;
+  cancelReminder(senderId);
+  queueIncomingMessage(senderId, text, inbound).catch(console.error);
 }
 
-async function queueCommentPrivateReply(commentId, commenterId, commentText = '') {
-  if (!config.commentAutomationEnabled) {
-    console.log('Yorum otomasyonu pasif: yorum yanıtlanmadı.');
-    return;
-  }
-  if (!config.botEnabled) {
-    console.log('Bot pasif: gelen yorum yanıtlanmadı.');
-    return;
-  }
-  if (!commentId || handledCommentIds.has(commentId)) return;
-  if (/dm'?den|özelden|mesaj(?:dan|la) cevap verildi|cevaplandı/i.test(commentText)) return;
-  if (commenterId) {
-    const conversation = await getConversation(commenterId);
-    if (conversation.messages?.length) return;
-  }
+async function queueCommentPrivateReply(commentId, commenterId) {
+  if (!config.commentAutomationEnabled || !config.botEnabled || !commentId ||
+      commenterId === config.instagramAccountId || handledCommentIds.has(commentId)) return;
   handledCommentIds.add(commentId);
-  const sendWhenAllowed = () => {
+  const sendWhenAllowed = async () => {
+    if (commenterId && (await getConversation(commenterId)).optedOut) return;
     const now = Date.now();
     while (commentReplyTimestamps[0] <= now - commentReplyWindowMs) commentReplyTimestamps.shift();
 
     if (commentReplyTimestamps.length >= maxCommentRepliesPerHour) {
       const nextAllowedAt = commentReplyTimestamps[0] + commentReplyWindowMs + 100;
-      setTimeout(sendWhenAllowed, Math.max(100, nextAllowedAt - now));
+      setTimeout(run, Math.max(100, nextAllowedAt - now));
       return;
     }
 
     commentReplyTimestamps.push(now);
-    Promise.all([
-      sendInstagramCommentReply(commentId, 'DM’den bilgi verilmiştir. ✨'),
-      sendInstagramCommentPrivateReply(commentId, 'Merhaba, reklam hizmeti için DM üzerinden bilgi paylaşabilirsiniz.')
-    ])
-      .then(() => rememberHandledCommentId(commentId))
-      .catch(console.error);
+    await sendInstagramCommentPrivateReply(commentId, commentGreeting);
+    await rememberHandledCommentId(commentId);
+    console.log('Yorum özel mesajı gönderildi.');
   };
-  setTimeout(sendWhenAllowed, commentReplyDelayMs);
+  const run = () => sendWhenAllowed().catch(console.error);
+  setTimeout(run, commentReplyDelayMs);
 }
 
-const server = createServer(async (request, response) => {
+export const server = createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host}`);
   if (request.method === 'GET' && url.pathname === '/privacy-policy') {
-    return sendHtml(response, 'Gizlilik Politikası', `<p>Son güncelleme: 16 Ekim 2026</p><p>CallNova, Instagram üzerinden reklam hizmeti hakkında bilgi isteyen işletmelerin talebini yönetmek için otomatik yanıt sistemi kullanır.</p><h2>İşlediğimiz bilgiler</h2><p>Instagram kullanıcı kimliği, gönderilen mesajlar, işletme sektörü, şehir, reklam hesabı ve gönüllü olarak paylaşılan telefon numarası işlenebilir.</p><h2>Kullanım amacı</h2><p>Bilgiler, reklam hizmeti talebini kaydetmek ve yetkili ekibin geri dönüş sağlaması amacıyla kullanılır.</p><h2>Paylaşım ve saklama</h2><p>İletişim bilgileri, müşteri takibi amacıyla yetkili ekip ve kullanılan CRM sistemiyle paylaşılabilir.</p><h2>Haklar ve iletişim</h2><p>Bilgi talebi, düzeltme veya silme isteği için CallNova ile Instagram üzerinden iletişime geçebilirsiniz.</p><p><a href="/data-deletion">Veri silme talimatları</a> · <a href="/terms">Kullanım koşulları</a></p>`);
+    return sendHtml(response, 'Gizlilik Politikası', `<p>Son güncelleme: 16 Ekim 2026</p><p>CallNova, Instagram üzerinden reklam hizmeti hakkında bilgi isteyen işletmelerin talebini yönetmek için otomatik yanıt sistemi kullanır.</p><h2>İşlediğimiz bilgiler</h2><p>Instagram kullanıcı kimliği, gönderilen mesajlar, ad soyad, işletme sektörü, şehir, reklam bütçesi, reklam hesabı ve gönüllü olarak paylaşılan telefon numarası işlenebilir.</p><h2>Kullanım amacı</h2><p>Bilgiler, reklam hizmeti talebini kaydetmek ve yetkili ekibin geri dönüş sağlaması ve cevap bekleyen görüşmeleri hatırlatmak amacıyla kullanılır.</p><h2>Paylaşım ve saklama</h2><p>İletişim bilgileri, müşteri takibi amacıyla yetkili ekip ve kullanılan CRM sistemiyle paylaşılabilir.</p><h2>Haklar ve iletişim</h2><p>Bilgi talebi, düzeltme veya silme isteği için CallNova ile Instagram üzerinden iletişime geçebilirsiniz.</p><p><a href="/data-deletion">Veri silme talimatları</a> · <a href="/terms">Kullanım koşulları</a></p>`);
   }
   if (request.method === 'GET' && url.pathname === '/data-deletion') {
     return sendHtml(response, 'Veri Silme Talimatları', `<p>CallNova ile paylaştığınız kişisel verilerin silinmesini istemek için Instagram üzerinden “Veri Silme Talebi” başlıklı mesaj gönderin.</p><p>Mesajda Instagram kullanıcı adınızı ve silinmesini istediğiniz iletişim bilgisini belirtin. Kimlik doğrulamasından sonra talep en geç 30 gün içinde sonuçlandırılır.</p>`);
@@ -238,7 +287,7 @@ const server = createServer(async (request, response) => {
       }
       for (const change of entry.changes || []) {
         if (change.field === 'comments' && change.value?.id) {
-          queueCommentPrivateReply(change.value.id, change.value.from?.id, change.value.text || '').catch(console.error);
+          queueCommentPrivateReply(change.value.id, change.value.from?.id).catch(console.error);
         }
         if (['messages', 'messaging_postbacks'].includes(change.field)) acceptIncomingMessage(change);
       }
@@ -252,7 +301,7 @@ function scheduleDailyReport() {
   const now = new Date();
   const next = new Date(now);
   next.setHours(24, 0, 0, 0);
-  setTimeout(async function runReport() {
+  const reportTimer = setTimeout(async function runReport() {
     const end = new Date();
     const start = new Date(end);
     start.setDate(start.getDate() - 1);
@@ -265,6 +314,7 @@ function scheduleDailyReport() {
     }
     scheduleDailyReport();
   }, Math.max(1000, next.getTime() - now.getTime()));
+  reportTimer.unref();
 }
 
 assertRuntimeConfig();
@@ -273,6 +323,8 @@ server.listen(config.port, () => {
   console.log(config.geminiApiKey ? 'CallNova bağlamlı soru yanıtı aktif.' : 'CallNova soru yanıtı yedek kurallarla çalışıyor: GEMINI_API_KEY eksik.');
   console.log(config.crmWebhookUrl ? 'CRM anlık aktarımı aktif.' : 'CRM yerel kuyruğu aktif.');
   scheduleDailyReport();
+  const reminders = setInterval(() => checkReminders().catch(console.error), 60000);
+  server.once('close', () => clearInterval(reminders));
   checkInstagram().catch(error => console.error('IG connection check:', error.message));
   getHandledCommentIds()
     .then((ids) => ids.forEach((id) => handledCommentIds.add(id)))

@@ -1,13 +1,14 @@
 const mobilePattern = /(?<!\d)(?:\+?90\s?)?(?:0\s?)?5\d{2}[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)/;
 
 export const callnovaReplies = {
-  askSector: 'Merhaba, işletmeniz hangi sektördeydi?',
-  askCity: 'Anladım, işletmeniz hangi şehirdeydi?',
-  askInstagram: 'Harika, reklamları açacağımız Instagram hesabının adını söyler misiniz?',
+  askName: 'Adınızı ve soyadınızı paylaşabilir misiniz?',
+  askSector: 'İşletmeniz hangi sektörde faaliyet gösteriyor?',
+  askCity: 'İşletmeniz hangi şehirde?',
+  askInstagram: 'Reklam vermek istediğiniz Instagram hesabının kullanıcı adı nedir?',
   askBudget: 'Aylık reklam bütçeniz nedir?',
-  askPhone: 'Tamamdır, telefon numaranızı iletebilir misiniz?',
+  askPhone: 'Rüzgar Bey’in size ulaşabilmesi için telefon numaranızı paylaşabilir misiniz?',
   askValidPhone: 'Size ulaşabileceğimiz geçerli bir cep telefonu numarası iletebilir misiniz?',
-  completed: 'Teşekkür ederim, kaydınızı oluşturdum. Ekip arkadaşımız Rüzgar Bey sizinle iletişime geçerek detayları aktaracak.'
+  completed: 'Teşekkürler, bilgilerinizi aldım. Rüzgar Bey detayları görüşmek için sizinle iletişime geçecek.'
 };
 
 export function normalizeTurkishMobile(text) {
@@ -25,6 +26,10 @@ export function advanceCallnovaLead(conversation, text) {
 
   if (lead.stage === 'completed') return { reply: callnovaFollowUp(value), completedNow: false };
   if (lead.stage === 'initial') {
+    if (!lead.name) {
+      lead.stage = 'name';
+      return { reply: callnovaReplies.askName, completedNow: false };
+    }
     lead.stage = 'sector';
     return { reply: callnovaReplies.askSector, completedNow: false };
   }
@@ -32,6 +37,20 @@ export function advanceCallnovaLead(conversation, text) {
   if (clarification) return { reply: clarification, completedNow: false };
   if (/^(tamam|ok|peki|evet|hayır|hayir|merhaba|selam|sağol|sagol|teşekkürler|tesekkurler)[.!\s]*$/iu.test(value)) {
     return { reply: stagePrompt(lead.stage), completedNow: false };
+  }
+  if (/^(?:evet |şimdi |su an |şu an )?(?:m[uü]saitim|uygunum|buyurunuz|buyurun|devam|olur|tabii|peki|tamam|buraday[iı]m)[.! ]*$/iu.test(value)
+      || (lead.stage !== 'phone' && normalizeTurkishMobile(value))) {
+    return { reply: stagePrompt(lead.stage), completedNow: false };
+  }
+  if (lead.stage === 'name') {
+    const full = value.replace(/^(?:benim adım|adım|ben|ad soyad)[: ]+/iu, '').replace(/\s+/g, ' ').trim();
+    if (!/^[\p{L}][\p{L}’'-]+(?: [\p{L}][\p{L}’'-]+){1,5}$/u.test(full) || full.length > 100 ||
+        /\b(bilgi|istiyorum|vermek|reklam|yonetimi|merhaba|selam|evet|musait|degilim|fiyat|tesekkur|ucret|almak|hayir|olur|tamam|lazim)\b/.test(normalized(full))) {
+      return { reply: callnovaReplies.askName, completedNow: false };
+    }
+    lead.name = full;
+    lead.stage = 'sector';
+    return { reply: callnovaReplies.askSector, completedNow: false };
   }
   if (lead.stage === 'sector') {
     lead.sector = value;
@@ -72,7 +91,7 @@ function normalized(text) {
 }
 
 export function stagePrompt(stage) {
-  return ({ sector:callnovaReplies.askSector, city:callnovaReplies.askCity,
+  return ({ name:callnovaReplies.askName, sector:callnovaReplies.askSector, city:callnovaReplies.askCity,
     instagram:callnovaReplies.askInstagram, budget:callnovaReplies.askBudget, phone:callnovaReplies.askPhone })[stage];
 }
 
@@ -102,6 +121,7 @@ function intakeClarification(stage, text) {
   if (/ne zaman|kacta|ulas|donus/.test(value)) return `Görüşme için kesin saat paylaşamıyorum; bilgileriniz tamamlanınca Rüzgar Bey iletişime geçecek. ${stagePrompt(stage)}`;
   if (/nasil calis|nasil hizmet|ne yapi|ne hizmet|calisma sekli/.test(value)) return `İşletmenizin reklam ihtiyacını öğrenip görüşme için bilgilerinizi alıyoruz. ${stagePrompt(stage)}`;
   const explanations = {
+    name: 'Size nasıl hitap edeceğimizi öğrenmek istiyoruz. Adınızı ve soyadınızı paylaşabilir misiniz?',
     sector: 'İşletmenizin ne iş yaptığını soruyorum; örneğin restoran veya giyim. Sektörünüz nedir?',
     city: 'İşletmenizin bulunduğu şehri soruyorum. Hangi şehirdesiniz?',
     instagram: 'Reklam hizmeti almak istediğiniz işletmenin Instagram kullanıcı adını soruyorum. Hesap adı nedir?',

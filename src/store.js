@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from './config.js';
 
@@ -9,12 +9,29 @@ const leadsFile = path.join(dataDir, `${dataPrefix}-leads.json`);
 const handledCommentsFile = path.join(dataDir, 'handled-comments.json');
 
 async function readJson(file, fallback) {
-  try { return JSON.parse(await readFile(file, 'utf8')); } catch { return fallback; }
+  try { return JSON.parse(await readFile(file, 'utf8')); } catch (error) {
+    if (error.code === 'ENOENT') return fallback;
+    throw error;
+  }
 }
 
 async function writeJson(file, value) {
   await mkdir(dataDir, { recursive: true });
-  await writeFile(file, JSON.stringify(value, null, 2), 'utf8');
+  await writeFile(file + '.tmp', JSON.stringify(value), 'utf8');
+  await rename(file + '.tmp', file);
+}
+
+// One Render instance. Serialize read-modify-write operations across users.
+let writes = Promise.resolve();
+function serialize(fn) {
+  const next = writes.then(fn);
+  writes = next.catch(() => {});
+  return next;
+}
+
+export async function waitingUsers() {
+  const all = await readJson(conversationsFile, {});
+  return Object.keys(all).filter(id => all[id].reminder);
 }
 
 export async function getConversation(userId) {
@@ -23,21 +40,25 @@ export async function getConversation(userId) {
 }
 
 export async function saveConversation(userId, conversation) {
-  const all = await readJson(conversationsFile, {});
-  all[userId] = conversation;
-  await writeJson(conversationsFile, all);
+  return serialize(async () => {
+    const all = await readJson(conversationsFile, {});
+    all[userId] = conversation;
+    await writeJson(conversationsFile, all);
+  });
 }
 
 export async function queueLead(lead) {
-  const leads = await readJson(leadsFile, []);
-  const existingIndex = leads.findIndex((item) => item.instagramUserId === lead.instagramUserId && item.phone === lead.phone);
-  if (existingIndex >= 0) {
-    leads[existingIndex] = { ...leads[existingIndex], ...lead, updatedAt: new Date().toISOString() };
-    await writeJson(leadsFile, leads);
-  } else {
-    leads.push(lead);
-    await writeJson(leadsFile, leads);
-  }
+  return serialize(async () => {
+    const leads = await readJson(leadsFile, []);
+    const existingIndex = leads.findIndex((item) => item.instagramUserId === lead.instagramUserId && item.phone === lead.phone);
+    if (existingIndex >= 0) {
+      leads[existingIndex] = { ...leads[existingIndex], ...lead, updatedAt: new Date().toISOString() };
+      await writeJson(leadsFile, leads);
+    } else {
+      leads.push(lead);
+      await writeJson(leadsFile, leads);
+    }
+  });
 }
 
 export async function getDailyReportData(startIso, endIso) {
@@ -80,7 +101,9 @@ export async function getHandledCommentIds() {
 }
 
 export async function rememberHandledCommentId(commentId) {
-  const ids = await readJson(handledCommentsFile, []);
-  if (!ids.includes(commentId)) ids.push(commentId);
-  await writeJson(handledCommentsFile, ids.slice(-5000));
+  return serialize(async () => {
+    const ids = await readJson(handledCommentsFile, []);
+    if (!ids.includes(commentId)) ids.push(commentId);
+    await writeJson(handledCommentsFile, ids.slice(-5000));
+  });
 }

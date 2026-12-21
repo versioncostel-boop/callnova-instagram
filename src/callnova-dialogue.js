@@ -4,7 +4,7 @@ import { advanceCallnovaLead, callnovaFollowUp, isQuestion, normalizeTurkishMobi
 export const dialogueInstructions = `Sen CallNova reklam ajansının Türkçe Instagram DM asistanısın.
 Görevin müşterinin son mesajının anlamını konuşma bağlamında anlamak ve varsa sorusuna doğrudan kısa cevap vermektir.
 Kesin bilinenler: CallNova işletmelerin Instagram reklam hizmeti taleplerini toplar. Görüşmeyi Rüzgar Bey yapar.
-Form sırası: sektör, şehir, reklam verilecek Instagram hesabı, aylık reklam bütçesi, telefon.
+Form sırası: ad soyad, sektör, şehir, reklam verilecek Instagram hesabı, aylık reklam bütçesi, telefon.
 Aylık bütçe, reklam yayınına bir ayda ayrılması düşünülen yaklaşık tutardır; ajans hizmet ücretinin yerine geçmez.
 Henüz bütçe belirlememiş kişi bunu söyleyebilir. Telefon görüşme için, şehir ve sektör ihtiyacı anlamak için istenir.
 Fiyat, ajans ücreti, minimum bütçe, kampanya şartları, deneme süresi, adres, çalışma saatleri ve kesin dönüş zamanı verilmedi.
@@ -40,10 +40,12 @@ function redact(text) {
 
 export async function interpretCallnovaMessage(conversation, text, { settings = config, fetchImpl = fetch } = {}) {
   if (!settings.geminiApiKey) return null;
+  const name = conversation.callnovaLead?.name;
+  const clean = value => name ? redact(value).replaceAll(name, '[ad soyad]') : redact(value);
   const input = JSON.stringify({
     expectedField: conversation.callnovaLead?.stage || 'initial',
-    history: (conversation.messages || []).slice(-7).map(m => ({ role:m.role, text:redact(m.text).slice(0, 600) })),
-    customerMessage: redact(text).slice(0, 2000)
+    history: (conversation.messages || []).slice(-7).map(m => ({ role:m.role, text:clean(m.text).slice(0, 600) })),
+    customerMessage: clean(text).slice(0, 2000)
   });
   try {
     const response = await fetchImpl('https://generativelanguage.googleapis.com/v1beta/interactions', {
@@ -66,10 +68,26 @@ export async function createCallnovaTurn(conversation, text, { interpret = inter
   const stage = conversation.callnovaLead?.stage || 'initial';
   const opener = text.toLocaleLowerCase('tr-TR').replace(/[çğıöşü]/g, char => ({ç:'c',ğ:'g',ı:'i',ö:'o',ş:'s',ü:'u'})[char])
     .replace(/[!?.,…]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(merhaba|selam|selamlar)\s+/, '');
+  const textOnlyRequest = stage === 'phone' && /(?:numara|telefon).*istemiyorum|buradan konus|yazisarak/.test(opener);
+  if (!textOnlyRequest && /(?:^|\b)(?:hayir|istemiyorum|istemem|mesaj gondermeyin|abonelikten cik|tesekkurler gerek yok|ilgilenmiyorum|gerek yok|vazgectim|yazmayin|yazma|mesaj atmayin|rahatsiz etmeyin|iletisim kurmayin|iptal|stop|veri silme talebi|aramayin|tesekkurler istemem)(?:\b|$)/.test(opener)) {
+    conversation.optedOut = true;
+    return { reply: 'Anladım, hatırlatma göndermeyeceğim. İyi günler dilerim.', completedNow: false };
+  }
+  if (conversation.optedOut) {
+    if (!/bilgi almak istiyorum|devam etmek istiyorum|iletisime gec|reklam istiyorum|calismak istiyorum/.test(opener)) return { reply: '', completedNow: false };
+    conversation.optedOut = false;
+  }
+  if (/musait degilim|sonra yazarim|simdi degil|daha sonra|uygun degilim/.test(opener)) {
+    return { reply: 'Tabii, müsait olduğunuzda buradan devam edebiliriz.', completedNow:false };
+  }
+  if (stage !== 'initial' && stage !== 'completed' && /^(?:evet |simdi |su an )?(?:musaitim|uygunum|buyurunuz|buyurun|devam|olur|tabii|peki|tamam|buradayim|evet)$/.test(opener)) {
+    return { reply: conversation.callnovaLead.contactPreference === 'text' ? 'Buradan devam edebiliriz.' : stagePrompt(stage), completedNow: false };
+  }
+  if (stage === 'initial' && /^(?:evet|olur|tabii|tabi|evet istiyorum|reklam yonetimi|bilgi almak istiyorum)$/.test(opener)) return advanceCallnovaLead(conversation, text);
   if (/^(sizinle |sizle )?nasil calisabiliriz$|^(sizinle |sizle )?calismak istiyorum$/.test(opener)) {
     const lead = conversation.callnovaLead ||= { stage:'initial' };
     if (stage === 'completed') return {reply:'Talebiniz alındı; detayları görüşmede netleştirebiliriz.',completedNow:false};
-    const fields = [['sector','sector'],['city','city'],['instagram','instagramAccount'],['budget','monthlyAdBudget'],['phone','phone']];
+    const fields = [['name','name'],['sector','sector'],['city','city'],['instagram','instagramAccount'],['budget','monthlyAdBudget'],['phone','phone']];
     const start = Math.max(0, fields.findIndex(([name])=>name===stage));
     const next = fields.slice(start).find(([,key])=>!lead[key]);
     if (next) {
@@ -78,12 +96,16 @@ export async function createCallnovaTurn(conversation, text, { interpret = inter
     }
     return {reply:'Talebiniz alındı; detayları görüşmede netleştirebiliriz.',completedNow:false};
   }
+  if (stage === 'name' && !isQuestion(text)) return advanceCallnovaLead(conversation, text);
   const prefersText = stage === 'phone' && /telefon vermeden|numara vermeden|(?:telefon|numara).*istemiyorum|buradan konus|buradan konuş|yazisarak|yazışarak/iu.test(text);
   if (prefersText) conversation.callnovaLead.contactPreference = 'text';
   // Complete mobile numbers never need a model call or disclosure to a provider.
   if (stage === 'phone' && normalizeTurkishMobile(text) && !isQuestion(text)) return advanceCallnovaLead(conversation, text);
   if (stage === 'initial' && /^(merhaba|selam|slm|sa)[!.\s]*$/iu.test(text.trim())) return advanceCallnovaLead(conversation, text);
 
+  if (stage === 'phone' && conversation.callnovaLead.contactPreference === 'text' && !isQuestion(text) && !prefersText) {
+    return { reply: 'Merak ettiğiniz konuyu buradan yazabilirsiniz.', completedNow:false };
+  }
   let interpretation = null;
   try { interpretation = await interpret(conversation, text); } catch { /* Keep responding during provider failures. */ }
   if (!interpretation) {

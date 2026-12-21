@@ -7,15 +7,15 @@ test('standart çalışma sorusu modele gitmeden tek kısa soruyla karşılanır
   for(const text of ['Sizinle nasıl çalışabiliriz?', 'sizinle nasil calisabiliriz', 'Merhaba, sizinle nasıl çalışabiliriz?', 'Nasıl çalışabiliriz?', 'Sizle çalışmak istiyorum']) {
     const conversation = {};
     const result = await createCallnovaTurn(conversation,text,{interpret:async()=>assert.fail('Opener must not use model')});
-    assert.equal(result.reply,callnovaReplies.askSector);
-    assert.equal(conversation.callnovaLead.stage,'sector');
+    assert.equal(result.reply,callnovaReplies.askName);
+    assert.equal(conversation.callnovaLead.stage,'name');
     assert.ok(result.reply.length<80);
   }
 });
 
 test('çalışma sorusu bilinen bilgileri tekrar sormaz veya soru metnini sektör diye kaydetmez', async () => {
   for(const stage of ['initial','sector','city']) {
-    const conversation={callnovaLead:{stage,sector:'Giyim',city:'İzmir'}};
+    const conversation={callnovaLead:{stage,name:'Ece Kaya',sector:'Giyim',city:'İzmir'}};
     const result=await createCallnovaTurn(conversation,'Sizinle nasıl çalışabiliriz?',{interpret:async()=>assert.fail('No model')});
     assert.equal(result.reply,callnovaReplies.askInstagram);
     assert.equal(conversation.callnovaLead.sector,'Giyim');
