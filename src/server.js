@@ -1,3 +1,4 @@
+import { checkInstagram } from './instagram-status.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { config, assertRuntimeConfig } from './config.js';
@@ -272,6 +273,7 @@ server.listen(config.port, () => {
   console.log(config.geminiApiKey ? 'CallNova bağlamlı soru yanıtı aktif.' : 'CallNova soru yanıtı yedek kurallarla çalışıyor: GEMINI_API_KEY eksik.');
   console.log(config.crmWebhookUrl ? 'CRM anlık aktarımı aktif.' : 'CRM yerel kuyruğu aktif.');
   scheduleDailyReport();
+  checkInstagram().catch(error => console.error('IG connection check:', error.message));
   getHandledCommentIds()
     .then((ids) => ids.forEach((id) => handledCommentIds.add(id)))
     .catch((error) => console.error('Yorum geçmişi okunamadı:', error));
